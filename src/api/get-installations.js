@@ -7,8 +7,6 @@ import findAlias from '../utils/find-alias';
 import unquote from '../utils/unquote';
 import ALIASES from '../aliases';
 
-const MICROSOFT_EDGE_CLASS      = 'Microsoft.MicrosoftEdge';
-const MICROSOFT_EDGE_KEY_GLOB   = `HKCU\\Software\\Classes\\ActivatableClasses\\Package\\${MICROSOFT_EDGE_CLASS}*`;
 const BROWSER_COMMANDS_KEY_GLOB = root => `${root}\\Software\\Clients\\StartMenuInternet\\*\\shell\\open\\command`;
 
 const MACOS_GET_BROWSER_LIST_COMMAND = 'ls "/Applications/" | grep -E "Chrome|Firefox|Opera|Safari|Chromium|Edge" | sed -E "s/ /032/"';
@@ -43,10 +41,6 @@ const GET_REGISTRY_BROWSER_PROPERTIES_COMMAND = key => [
 // Installation info cache
 var installationsCache = null;
 
-async function getRegistryKey (regKeyGlob) {
-    return execPowershell(GET_REGISTRY_KEY_COMMAND(regKeyGlob));
-}
-
 async function getRegistryBrowserProperties (regKeyGlob) {
     return execPowershell(GET_REGISTRY_BROWSER_PROPERTIES_COMMAND(regKeyGlob));
 }
@@ -64,15 +58,6 @@ async function addInstallation (installations, key, instPath) {
     const { name, alias: { cmd, macOpenCmdTemplate, path } }  = detectedAlias;
 
     installations[name] = { path: path || instPath, cmd, macOpenCmdTemplate };
-}
-
-async function detectMicrosoftEdgeLegacy () {
-    const registryResult = await getRegistryKey(MICROSOFT_EDGE_KEY_GLOB);
-
-    if (registryResult.stdout.includes(MICROSOFT_EDGE_CLASS))
-        return ALIASES['edge-legacy'];
-
-    return null;
 }
 
 async function searchInRegistry (registryRoot) {
@@ -100,16 +85,8 @@ async function searchInRegistry (registryRoot) {
 async function findWindowsBrowsers () {
     const machineRegisteredBrowsers = await searchInRegistry('HKEY_LOCAL_MACHINE');
     const userRegisteredBrowsers    = await searchInRegistry('HKEY_CURRENT_USER');
-    const installations             = Object.assign(machineRegisteredBrowsers, userRegisteredBrowsers);
-    const edgeLegacy                = await detectMicrosoftEdgeLegacy();
 
-    if (edgeLegacy)
-        installations['edge-legacy'] = edgeLegacy;
-
-    if (edgeLegacy && !installations['edge'])
-        installations['edge'] = edgeLegacy;
-
-    return installations;
+    return Object.assign(machineRegisteredBrowsers, userRegisteredBrowsers);
 }
 
 async function findMacBrowsers () {
@@ -182,12 +159,17 @@ async function findBrowsers () {
  * @description Object that contains information about the browser installed on the machine.
  * @property {string|undefined} path - The path to the executable file that starts the browser.
  *  Required on MacOS machines. On Windows machines, it is used when the winOpenCmdTemplate property is undefined.
- * @property {string} cmd - Additional command line parameters.
+ * @property {string|string[]} cmd - Additional command line arguments: an array, or a string where arguments are
+ *  separated by whitespace and can be enclosed in double quotes, or in single quotes on MacOS and Linux
+ *  (on Windows, an apostrophe is an ordinary character). The browser is started without a shell,
+ *  so shell syntax (variables, ~, globs, escape characters, redirection, etc.) is not interpreted.
  * @property {string} macOpenCmdTemplate - A [Mustache template](https://github.com/janl/mustache.js#templates)
- *  that provides parameters for launching the browser on a MacOS machine.
+ *  of the command line that launches the browser on a MacOS machine. The template is split into arguments
+ *  (as cmd is) before the {{{path}}}, {{{pageUrl}}} and {{{cmd}}} placeholders are replaced, and the first argument
+ *  is the file to run. The command is run without a shell. If undefined, the path property is used.
  * @property {string|undefined} winOpenCmdTemplate - A [Mustache template](https://github.com/janl/mustache.js#templates)
- *  that provides parameters for launching the browser on a Windows machine.  If undefined, the path to the
- *  executable file specified by the path property is used.
+ *  of the command line that launches the browser on a Windows machine, processed as macOpenCmdTemplate is.
+ *  If undefined, the executable file specified by the path property is run.
  * @example
  *  {
  *       path: 'C:\\ProgramFiles\\...\\firefox.exe',

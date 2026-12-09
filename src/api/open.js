@@ -1,17 +1,21 @@
 import path from 'path';
+import { spawn } from 'child_process';
 import Mustache from 'mustache';
 import OS from 'os-family';
-import { exec } from '../utils/exec';
 import exists from '../utils/fs-exists-promised';
+import splitArgs from '../utils/split-args';
 import { BrowserPathNotSetError, UnableToRunBrowsersError } from '../errors';
 import Logger from '../utils/logger';
 
 const logger = new Logger('testcafe:browser-tools:open');
 
+const CMD_PLACEHOLDER      = '{{{cmd}}}';
+const PAGE_URL_PLACEHOLDER = '{{{pageUrl}}}';
+
 async function checkBrowserPath (browserInfo) {
     if (!browserInfo.path) {
-        //NOTE: Path may be undefined when winOpenCmdTemplate is specified (e.g. MS Edge)
-        if (browserInfo.winOpenCmdTemplate)
+        //NOTE: Path may be undefined when winOpenCmdTemplate is specified
+        if (OS.win && browserInfo.winOpenCmdTemplate)
             return;
 
         throw new BrowserPathNotSetError();
@@ -23,39 +27,84 @@ async function checkBrowserPath (browserInfo) {
         throw new UnableToRunBrowsersError({ path: browserInfo.path });
 }
 
-function getWinOpenCommand (browserInfo, pageUrl) {
-    if (browserInfo.winOpenCmdTemplate) {
-        return Mustache.render(browserInfo.winOpenCmdTemplate, {
-            pageUrl: pageUrl
-        });
+function getCmdArgs (cmd) {
+    if (Array.isArray(cmd))
+        return cmd.map(String);
+
+    return splitArgs(cmd);
+}
+
+function getTemplateLaunchParams (template, { browserPath, cmdArgs, pageUrl }) {
+    var args = [];
+
+    splitArgs(template).forEach(arg => {
+        if (arg === CMD_PLACEHOLDER)
+            args.push(...cmdArgs);
+        else if (arg === PAGE_URL_PLACEHOLDER) {
+            if (pageUrl)
+                args.push(pageUrl);
+        }
+        else
+            args.push(Mustache.render(arg, { path: browserPath, cmd: cmdArgs.join(' '), pageUrl }));
+    });
+
+    return { file: args[0], args: args.slice(1) };
+}
+
+function getDefaultLaunchParams ({ browserPath, cmdArgs, pageUrl }) {
+    return {
+        file: browserPath,
+        args: pageUrl ? [...cmdArgs, pageUrl] : cmdArgs
+    };
+}
+
+function getLaunchParams (browserInfo, pageUrl) {
+    var params = {
+        browserPath: browserInfo.path,
+        cmdArgs:     getCmdArgs(browserInfo.cmd),
+        pageUrl:     pageUrl ? String(pageUrl) : ''
+    };
+
+    if (OS.win) {
+        if (browserInfo.winOpenCmdTemplate)
+            return getTemplateLaunchParams(browserInfo.winOpenCmdTemplate, params);
+
+        return Object.assign(getDefaultLaunchParams(params), { cwd: path.dirname(browserInfo.path) });
     }
 
-    var browserDirPath      = path.dirname(browserInfo.path);
-    var browserExecFileName = path.basename(browserInfo.path);
+    if (OS.mac && browserInfo.macOpenCmdTemplate) {
+        // NOTE: We wait until the 'open' utility exits. It returns when the application is started.
+        // Browsers cannot be started concurrently on macOS, so callers open them one by one.
+        return Object.assign(getTemplateLaunchParams(browserInfo.macOpenCmdTemplate, params), { waitForExit: true });
+    }
 
-    return `start /D "${browserDirPath}" .\\${browserExecFileName} ${browserInfo.cmd} ${pageUrl}`;
+    return getDefaultLaunchParams(params);
 }
 
-function getMacOpenCommand (browserInfo, pageUrl) {
-    return Mustache.render(browserInfo.macOpenCmdTemplate, {
-        path:    browserInfo.path,
-        cmd:     browserInfo.cmd,
-        pageUrl: pageUrl
+function launch ({ file, args, cwd, waitForExit }) {
+    return new Promise((resolve, reject) => {
+        // NOTE: The browser is started without a shell. A detached process with ignored stdio
+        // keeps running after the current process exits and does not keep it alive.
+        var child = spawn(file, args, { cwd, detached: !waitForExit, stdio: 'ignore' });
+
+        child.once('error', reject);
+
+        if (waitForExit) {
+            child.once('exit', code => {
+                if (code)
+                    reject(new Error(`The "${file}" process exited with code ${code}.`));
+                else
+                    resolve();
+            });
+        }
+        else {
+            child.once('spawn', () => {
+                child.unref();
+                resolve();
+            });
+        }
     });
 }
-
-function getLinuxOpenCommand (browserInfo, pageUrl) {
-    return `"${browserInfo.path}" ${browserInfo.cmd} "${pageUrl}" 0<&- >/dev/null 2>&1 &`;
-}
-
-var getOpenCommand = null;
-
-if (OS.win)
-    getOpenCommand = getWinOpenCommand;
-else if (OS.mac)
-    getOpenCommand = getMacOpenCommand;
-else if (OS.linux)
-    getOpenCommand = getLinuxOpenCommand;
 
 /**
  * Opens the web page in a new instance of the browser.
@@ -68,15 +117,15 @@ else if (OS.linux)
 export default async function (browserInfo, pageUrl) {
     await checkBrowserPath(browserInfo);
 
-    if (!getOpenCommand)
+    if (!OS.win && !OS.mac && !OS.linux)
         return;
 
-    var command = getOpenCommand(browserInfo, pageUrl);
-
     try {
-        logger.log(command);
+        var launchParams = getLaunchParams(browserInfo, pageUrl);
 
-        await exec(command);
+        logger.log(launchParams);
+
+        await launch(launchParams);
     }
     catch (err) {
         logger.log(err);
