@@ -43,15 +43,13 @@ routes.init(PORT)
     .then(function () {
         app.listen(PORT);
 
-        var openURLCommand = '';
+        var url = 'http://localhost:' + PORT;
 
         if (OS.win)
-            openURLCommand = 'start';
+            childProcess.execFile('cmd', ['/c', 'start', '', url]);
         else if (OS.mac)
-            openURLCommand = 'open';
+            childProcess.execFile('open', [url]);
         else
-            openURLCommand = 'xdg-open';
-
-        childProcess.exec(openURLCommand + ' http://localhost:' + PORT);
+            childProcess.execFile('xdg-open', [url]);
     });
 
