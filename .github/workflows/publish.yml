@@ -1,0 +1,27 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write # Required for OIDC (npm trusted publishing)
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    environment: npmjs
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.target_commitish }}
+
+      - uses: DevExpress/testcafe-build-system/actions/publish@main
+        with:
+          pre-publish-script: npm test
+          publish-command: npx --no-install gulp publish
+          audit-level: critical
+          omit-dev-dependencies: true
+          version: ${{ github.event.release.tag_name }}
