@@ -328,6 +328,91 @@ describe('open', function () {
                         expect(run.cwd).eql(path.dirname(browserPath));
                 });
         });
+
+        it('Should start a browser whose path is relative to the current directory', function () {
+            var browserPath = createBrowserWithSpacesInPath();
+            var cwd         = process.cwd();
+
+            process.chdir(tmpDir);
+
+            var browserInfo = {
+                path: path.relative(tmpDir, browserPath),
+                cmd:  [RECORD_ARGS_SCRIPT, outFile]
+            };
+
+            return openAndGetBrowserRun(browserInfo, 'http://localhost/')
+                .finally(function () {
+                    process.chdir(cwd);
+                })
+                .then(function (run) {
+                    expect(run.args).eql(['http://localhost/']);
+
+                    if (OS.win)
+                        expect(run.cwd).eql(path.dirname(browserPath));
+                });
+        });
+    });
+
+    describe('Launcher exit status on macOS', function () {
+        var EventEmitter = require('events');
+        var proxyquire   = require('proxyquire');
+
+        // NOTE: open() waits until the macOpenCmdTemplate process exits, and the process exits as the callback says.
+        function openWithLauncherExit (exitLauncher) {
+            var openMock = proxyquire('../../lib/api/open', {
+                'os-family': { win: null, mac: ['mac'], linux: null },
+
+                'child_process': {
+                    spawn: function () {
+                        var child = new EventEmitter();
+
+                        child.unref = function () {};
+
+                        setTimeout(function () {
+                            child.emit('spawn');
+                            exitLauncher(child);
+                        });
+
+                        return child;
+                    }
+                }
+            });
+
+            var browserInfo = {
+                path:               process.execPath,
+                macOpenCmdTemplate: 'open -n -a "{{{path}}}" --args {{{pageUrl}}}'
+            };
+
+            return openMock.default(browserInfo, 'http://localhost/');
+        }
+
+        it('Should resolve if the launcher exits with code 0', function () {
+            return openWithLauncherExit(function (child) {
+                child.emit('exit', 0, null);
+            });
+        });
+
+        it('Should raise an error if the launcher exits with a non-zero code', function () {
+            return openWithLauncherExit(function (child) {
+                child.emit('exit', 1, null);
+            })
+                .then(function () {
+                    throw new Error('Promise rejection expected');
+                }, function (err) {
+                    expect(err).instanceOf(browserTools.errors.UnableToRunBrowsersError);
+                });
+        });
+
+        it('Should raise an error if the launcher is terminated by a signal', function () {
+            return openWithLauncherExit(function (child) {
+                child.emit('exit', null, 'SIGTERM');
+            })
+                .then(function () {
+                    throw new Error('Promise rejection expected');
+                }, function (err) {
+                    expect(err).instanceOf(browserTools.errors.UnableToRunBrowsersError);
+                });
+        });
     });
 
     describe('Browser process lifetime', function () {

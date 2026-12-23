@@ -75,7 +75,9 @@ function getLaunchParams (browserInfo, pageUrl) {
         if (browserInfo.winOpenCmdTemplate)
             return getTemplateLaunchParams(browserInfo.winOpenCmdTemplate, params);
 
-        return Object.assign(getDefaultLaunchParams(params), { cwd: path.dirname(browserInfo.path) });
+        params.browserPath = path.resolve(browserInfo.path);
+
+        return Object.assign(getDefaultLaunchParams(params), { cwd: path.dirname(params.browserPath) });
     }
 
     if (OS.mac && browserInfo.macOpenCmdTemplate) {
@@ -94,11 +96,13 @@ function launch ({ file, args, cwd, waitForExit }) {
         child.once('error', reject);
 
         if (waitForExit) {
-            child.once('exit', code => {
-                if (code)
-                    reject(new Error(`The "${file}" process exited with code ${code}.`));
-                else
+            child.once('exit', (code, signal) => {
+                if (code === 0)
                     resolve();
+                else if (signal)
+                    reject(new Error(`The "${file}" process was terminated by the ${signal} signal.`));
+                else
+                    reject(new Error(`The "${file}" process exited with code ${code}.`));
             });
         }
         else {
