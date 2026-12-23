@@ -83,9 +83,7 @@ function getLaunchParams (browserInfo, pageUrl) {
 
 function launch ({ file, args, cwd, waitForExit }) {
     return new Promise((resolve, reject) => {
-        // NOTE: The browser is started without a shell. A detached process with ignored stdio
-        // keeps running after the current process exits and does not keep it alive.
-        var child = spawn(file, args, { cwd, detached: !waitForExit, stdio: 'ignore' });
+        var child = spawn(file, args, { cwd, detached: !!OS.win, stdio: 'ignore' });
 
         child.once('error', reject);
 

@@ -1,6 +1,7 @@
 var fs           = require('fs');
 var os           = require('os');
 var path         = require('path');
+var childProcess = require('child_process');
 var expect       = require('chai').expect;
 var OS           = require('os-family');
 var browserTools = require('../../lib/index');
@@ -275,6 +276,197 @@ describe('open', function () {
                     // NOTE: On Windows, the browser runs in its directory.
                     if (OS.win)
                         expect(run.cwd).eql(path.dirname(browserPath));
+                });
+        });
+    });
+
+    describe('Browser process lifetime', function () {
+        var OPEN_BROWSER_SCRIPT = path.join(__dirname, 'data/open-browser.js');
+
+        var tmpDir       = null;
+        var pidFile      = null;
+        var caller       = null;
+        var callerExited = null;
+        var browserPid   = null;
+
+        this.timeout(WAIT_TIMEOUT * 3);
+
+        // NOTE: Reads /proc/<pid>/stat on Linux. The fields that follow the executable name (which is enclosed
+        // in parentheses) are the state, the parent process ID, the process group ID and the session ID.
+        function getLinuxProcessStat (pid) {
+            var stat   = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
+            var fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+
+            return {
+                state:   fields[0],
+                ppid:    Number(fields[1]),
+                pgrp:    Number(fields[2]),
+                session: Number(fields[3])
+            };
+        }
+
+        // NOTE: On Linux, a zombie process (it has exited, but its parent has not reaped it yet) is not running.
+        function isProcessRunning (pid) {
+            try {
+                process.kill(pid, 0);
+            }
+            catch (err) {
+                return err.code === 'EPERM';
+            }
+
+            if (!OS.linux)
+                return true;
+
+            try {
+                return getLinuxProcessStat(pid).state !== 'Z';
+            }
+            catch (err) {
+                return false;
+            }
+        }
+
+        function waitForProcessExit (pid) {
+            var startTime = Date.now();
+
+            function check () {
+                if (!isProcessRunning(pid))
+                    return Promise.resolve(true);
+
+                if (Date.now() - startTime > WAIT_TIMEOUT)
+                    return Promise.resolve(false);
+
+                return delay(WAIT_INTERVAL).then(check);
+            }
+
+            return check();
+        }
+
+        function stopProcess (pid) {
+            if (!pid || !isProcessRunning(pid))
+                return;
+
+            try {
+                process.kill(pid, 'SIGKILL');
+            }
+            catch (err) {
+                // NOTE: The process has just exited.
+            }
+        }
+
+        // NOTE: Starts a process that calls open(), as a test runner does. It exits when the browser is running,
+        // or keeps running with the --keep-running argument.
+        function startCaller (args, options) {
+            caller = childProcess.spawn(process.execPath, [OPEN_BROWSER_SCRIPT, pidFile].concat(args), Object.assign({ stdio: 'ignore' }, options));
+
+            callerExited = new Promise(function (resolve) {
+                caller.once('exit', resolve);
+            });
+        }
+
+        function waitForCallerExit () {
+            var timer = null;
+
+            var timeout = new Promise(function (resolve, reject) {
+                timer = setTimeout(function () {
+                    reject(new Error('The calling process did not exit.'));
+                }, WAIT_TIMEOUT);
+            });
+
+            return Promise.race([callerExited, timeout]).finally(function () {
+                clearTimeout(timer);
+            });
+        }
+
+        function getBrowserPid () {
+            return waitForFile(pidFile).then(function (data) {
+                browserPid = Number(data);
+
+                return browserPid;
+            });
+        }
+
+        beforeEach(function () {
+            tmpDir       = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-tools-open-test-'));
+            pidFile      = path.join(tmpDir, 'browser.pid');
+            caller       = null;
+            callerExited = null;
+            browserPid   = null;
+        });
+
+        afterEach(function () {
+            // NOTE: The browser may be running even if the test failed before it read the browser's process ID.
+            if (!browserPid && fs.existsSync(pidFile))
+                browserPid = Number(fs.readFileSync(pidFile, 'utf8'));
+
+            stopProcess(browserPid);
+
+            if (caller)
+                stopProcess(caller.pid);
+
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        });
+
+        // NOTE: On Windows, Node.js stops a child process that is not detached when the parent process exits.
+        it('Should keep the browser running after the calling process exits', function () {
+            startCaller([]);
+
+            return waitForCallerExit()
+                .then(function (code) {
+                    expect(code).eql(0, 'The calling process failed.');
+
+                    return getBrowserPid();
+                })
+                .then(function () {
+                    return delay(500);
+                })
+                .then(function () {
+                    expect(isProcessRunning(browserPid)).eql(true, 'The browser was stopped when the calling process exited.');
+                });
+        });
+
+        // NOTE: On Linux, the browser stays in the process group and session of the calling process, as it did when
+        // it was started via a shell. The next test checks that signals sent to the process group reach the browser.
+        it('Should start the browser in the process group and session of the calling process', function () {
+            if (!OS.linux)
+                this.skip();
+
+            // NOTE: The calling process runs in a new session, so it leads its own session and process group.
+            startCaller(['--keep-running'], { detached: true });
+
+            return getBrowserPid()
+                .then(function () {
+                    var callerStat  = getLinuxProcessStat(caller.pid);
+                    var browserStat = getLinuxProcessStat(browserPid);
+
+                    // NOTE: Checks that /proc/<pid>/stat is read correctly.
+                    expect(callerStat.pgrp).eql(caller.pid, 'Unexpected process group ID of the calling process.');
+                    expect(callerStat.session).eql(caller.pid, 'Unexpected session ID of the calling process.');
+                    expect(browserStat.ppid).eql(caller.pid, 'The browser is not a child of the calling process.');
+
+                    expect({ pgrp: browserStat.pgrp, session: browserStat.session })
+                        .eql({ pgrp: caller.pid, session: caller.pid }, 'The browser is not in the process group and session of the calling process.');
+                });
+        });
+
+        it('Should stop the browser when a signal is sent to the process group of the calling process', function () {
+            if (!OS.linux)
+                this.skip();
+
+            // NOTE: The calling process runs in a new process group, so the signal does not reach the test runner.
+            startCaller(['--keep-running'], { detached: true });
+
+            return getBrowserPid()
+                .then(function () {
+                    // NOTE: A negative process ID sends the signal to every process in the group, as 'kill -- -PGID' does.
+                    process.kill(-caller.pid, 'SIGTERM');
+
+                    return waitForCallerExit();
+                })
+                .then(function () {
+                    return waitForProcessExit(browserPid);
+                })
+                .then(function (browserExited) {
+                    expect(browserExited).eql(true, 'The browser did not receive a signal sent to the process group of the calling process.');
                 });
         });
     });
