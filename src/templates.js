@@ -37,3 +37,7 @@ export const UNABLE_TO_ACCESS_SCREEN_RECORDING_API = ({ binary }) => dedent `
 export const UNABLE_TO_OPEN_DISPLAY = ({ binary }) => dedent `
     The ${binary} process cannot open the display.
 `;
+
+export const INVALID_PAGE_URL = ({ pageUrl }) => dedent `
+    Unable to run the browser. The "${pageUrl}" page URL does not start with a URL scheme (for example, http:).
+`;

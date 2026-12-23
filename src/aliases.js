@@ -72,11 +72,6 @@ const ALIASES = {
         cmd:                edgeCmdArgs,
         macOpenCmdTemplate: 'open -n -a "{{{path}}}" --args {{{pageUrl}}} {{{cmd}}}',
         linuxBinaries:      ['microsoft-edge']
-    },
-
-    'edge-legacy': {
-        cmd:                '',
-        winOpenCmdTemplate: 'start microsoft-edge:"{{{pageUrl}}}"'
     }
 };
 

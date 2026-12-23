@@ -207,7 +207,7 @@ Opens the web page in a new instance of the browser.
 | Param | Type | Description |
 | --- | --- | --- |
 | browserInfo | <code>[BrowserInfo](#BrowserInfo)</code> | Provides information on the browser where the web page should be opened. |
-| pageUrl | <code>string</code> | Specifies the web page URL. |
+| pageUrl | <code>string</code> | Specifies the web page URL. The URL must start with a scheme (for example, http:).  To open a local file, use a file: URL. |
 
 <a name="resize"></a>
 
@@ -260,9 +260,9 @@ Object that contains information about the browser installed on the machine.
 | Name | Type | Description |
 | --- | --- | --- |
 | path | <code>string</code> &#124; <code>undefined</code> | The path to the executable file that starts the browser.  Required on MacOS machines. On Windows machines, it is used when the winOpenCmdTemplate property is undefined. |
-| cmd | <code>string</code> | Additional command line parameters. |
-| macOpenCmdTemplate | <code>string</code> | A [Mustache template](https://github.com/janl/mustache.js#templates)  that provides parameters for launching the browser on a MacOS machine. |
-| winOpenCmdTemplate | <code>string</code> &#124; <code>undefined</code> | A [Mustache template](https://github.com/janl/mustache.js#templates)  that provides parameters for launching the browser on a Windows machine.  If undefined, the path to the  executable file specified by the path property is used. |
+| cmd | <code>string</code> &#124; <code>Array.&lt;string&gt;</code> | Additional command line arguments: an array, or a string where arguments are  separated by whitespace and can be enclosed in double quotes, or in single quotes on MacOS and Linux  (on Windows, an apostrophe is an ordinary character). The browser is started without a shell,  so shell syntax (variables, ~, globs, escape characters, redirection, etc.) is not interpreted. |
+| macOpenCmdTemplate | <code>string</code> | A [Mustache template](https://github.com/janl/mustache.js#templates)  of the command line that launches the browser on a MacOS machine. The template is split into arguments  (as cmd is) before the {{{path}}}, {{{pageUrl}}} and {{{cmd}}} placeholders are replaced, and the first argument  is the file to run. The command is run without a shell. If undefined, the path property is used. |
+| winOpenCmdTemplate | <code>string</code> &#124; <code>undefined</code> | A [Mustache template](https://github.com/janl/mustache.js#templates)  of the command line that launches the browser on a Windows machine, processed as macOpenCmdTemplate is.  If undefined, the executable file specified by the path property is run. |
 
 **Example**  
 ```js
