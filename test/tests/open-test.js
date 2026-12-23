@@ -223,6 +223,20 @@ describe('open', function () {
                 });
         });
 
+        // NOTE: TestCafe passes the temporary Chrome profile path unquoted: --user-data-dir=<os.tmpdir()>/testcafe/...
+        it('Should keep non-ASCII spaces in an unquoted cmd argument', function () {
+            var profileArg  = '--user-data-dir=' + path.join(tmpDir, 'My\u00a0Profile\u3000Dir');
+            var browserInfo = {
+                path: process.execPath,
+                cmd:  '"' + RECORD_ARGS_SCRIPT + '" "' + outFile + '" ' + profileArg + ' --headless'
+            };
+
+            return openAndGetBrowserRun(browserInfo, 'http://localhost/')
+                .then(function (run) {
+                    expect(run.args).eql([profileArg, '--headless', 'http://localhost/']);
+                });
+        });
+
         it('Should keep an apostrophe in an unquoted Windows path', function () {
             if (!OS.win)
                 this.skip();

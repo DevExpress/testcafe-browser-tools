@@ -10,6 +10,15 @@ describe('[Utils] Split args', function () {
         expect(splitArgs('  --a   --b=1\t-c\n-d ')).eql(['--a', '--b=1', '-c', '-d']);
     });
 
+    it('Should not split arguments by non-ASCII whitespace', function () {
+        var unicodeSpaces = ['\u00a0', '\u2002', '\u2009', '\u202f', '\u3000', '\ufeff', '\u2028', '\u000b', '\u000c'];
+
+        unicodeSpaces.forEach(function (space) {
+            expect(splitArgs('--user-data-dir=/tmp/My' + space + 'Profile --headless'))
+                .eql(['--user-data-dir=/tmp/My' + space + 'Profile', '--headless']);
+        });
+    });
+
     it('Should return an empty array for an empty or missing string', function () {
         expect(splitArgs('')).eql([]);
         expect(splitArgs('   ')).eql([]);

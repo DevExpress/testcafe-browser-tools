@@ -1,6 +1,6 @@
 import OS from 'os-family';
 
-const WHITESPACE_RE = /\s/;
+const WHITESPACE_RE = /[ \t\r\n]/;
 const DOUBLE_QUOTE  = '"';
 const SINGLE_QUOTE  = '\'';
 
