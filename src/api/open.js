@@ -4,13 +4,19 @@ import Mustache from 'mustache';
 import OS from 'os-family';
 import exists from '../utils/fs-exists-promised';
 import splitArgs from '../utils/split-args';
-import { BrowserPathNotSetError, UnableToRunBrowsersError } from '../errors';
+import { BrowserPathNotSetError, UnableToRunBrowsersError, InvalidPageUrlError } from '../errors';
 import Logger from '../utils/logger';
 
 const logger = new Logger('testcafe:browser-tools:open');
 
 const CMD_PLACEHOLDER      = '{{{cmd}}}';
 const PAGE_URL_PLACEHOLDER = '{{{pageUrl}}}';
+const URL_SCHEME_RE        = /^[a-z][a-z\d+.-]*:/i;
+
+function checkPageUrl (pageUrl) {
+    if (pageUrl && !URL_SCHEME_RE.test(String(pageUrl)))
+        throw new InvalidPageUrlError({ pageUrl: String(pageUrl) });
+}
 
 async function checkBrowserPath (browserInfo) {
     if (!browserInfo.path) {
@@ -110,9 +116,12 @@ function launch ({ file, args, cwd, waitForExit }) {
  * @async
  * @name open
  * @param {BrowserInfo} browserInfo - Provides information on the browser where the web page should be opened.
- * @param {string} pageUrl - Specifies the web page URL.
+ * @param {string} pageUrl - Specifies the web page URL. The URL must start with a scheme (for example, http:).
+ *  To open a local file, use a file: URL.
  */
 export default async function (browserInfo, pageUrl) {
+    checkPageUrl(pageUrl);
+
     await checkBrowserPath(browserInfo);
 
     if (!OS.win && !OS.mac && !OS.linux)

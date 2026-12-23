@@ -262,6 +262,56 @@ describe('open', function () {
                 });
         });
 
+        // NOTE: A browser reads an argument that starts with '-' (or '/' in Chromium on Windows) as a command line switch.
+        it('Should raise an error if the page URL does not start with a URL scheme', function () {
+            var pageUrls    = ['--remote-debugging-port=9222', '-new-instance', '/remote-debugging-port=9222', 'localhost/page'];
+            var browserInfo = {
+                path: process.execPath,
+                cmd:  [RECORD_ARGS_SCRIPT, outFile]
+            };
+
+            return Promise.all(pageUrls.map(function (pageUrl) {
+                return browserTools.open(browserInfo, pageUrl).then(function () {
+                    throw new Error('Promise rejection expected for the "' + pageUrl + '" page URL.');
+                }, function (err) {
+                    return err;
+                });
+            }))
+                .then(function (errors) {
+                    errors.forEach(function (err, index) {
+                        expect(err).instanceOf(browserTools.errors.InvalidPageUrlError);
+                        expect(err.message).eql('Unable to run the browser. The "' + pageUrls[index] +
+                                                '" page URL does not start with a URL scheme (for example, http:).');
+                    });
+
+                    // NOTE: Give the browser, if it was started, time to write its arguments.
+                    return delay(500);
+                })
+                .then(function () {
+                    expect(fs.existsSync(outFile)).eql(false, 'The browser was started.');
+                });
+        });
+
+        it('Should pass a page URL that starts with any URL scheme', function () {
+            var pageUrls    = ['about:blank', 'file:///tmp/page.html', 'chrome-extension://id/page.html'];
+            var browserInfo = {
+                path: process.execPath,
+                cmd:  [RECORD_ARGS_SCRIPT, outFile]
+            };
+
+            return pageUrls.reduce(function (previousRun, pageUrl) {
+                return previousRun
+                    .then(function () {
+                        return openAndGetBrowserRun(browserInfo, pageUrl);
+                    })
+                    .then(function (run) {
+                        expect(run.args).eql([pageUrl]);
+
+                        fs.unlinkSync(outFile);
+                    });
+            }, Promise.resolve());
+        });
+
         it('Should start a browser whose path contains spaces', function () {
             var browserPath = createBrowserWithSpacesInPath();
             var browserInfo = {

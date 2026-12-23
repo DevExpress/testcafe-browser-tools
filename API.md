@@ -207,7 +207,7 @@ Opens the web page in a new instance of the browser.
 | Param | Type | Description |
 | --- | --- | --- |
 | browserInfo | <code>[BrowserInfo](#BrowserInfo)</code> | Provides information on the browser where the web page should be opened. |
-| pageUrl | <code>string</code> | Specifies the web page URL. |
+| pageUrl | <code>string</code> | Specifies the web page URL. The URL must start with a scheme (for example, http:).  To open a local file, use a file: URL. |
 
 <a name="resize"></a>
 

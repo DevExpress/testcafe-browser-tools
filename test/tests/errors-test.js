@@ -29,6 +29,10 @@ const ERROR_DATA = {
 
     [CODES.E006]: {
         binary: '/usr/bin/browser'
+    },
+
+    [CODES.E007]: {
+        pageUrl: '--remote-debugging-port=9222'
     }
 };
 
@@ -49,7 +53,9 @@ const ERROR_MESSAGES = {
 
     [CODES.E005]: 'UnableToAccessScreenRecordingAPIError: The /usr/bin/browser process cannot access the Screen Recording API.',
 
-    [CODES.E006]: 'UnableToOpenDisplayError: The /usr/bin/browser process cannot open the display.'
+    [CODES.E006]: 'UnableToOpenDisplayError: The /usr/bin/browser process cannot open the display.',
+
+    [CODES.E007]: 'InvalidPageUrlError: Unable to run the browser. The "--remote-debugging-port=9222" page URL does not start with a URL scheme (for example, http:).'
 };
 
 describe('Errors', () => {
